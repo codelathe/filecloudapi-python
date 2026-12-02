@@ -1054,7 +1054,8 @@ class FCServer:
 
     def deleteuserfromshare(self, share: FCShare, userid: str) -> None:
         """
-        Remove user from share
+        Remove user from share. 'userid' is the user's email, the server
+        answers a user name with HTTP 422
         """
         resp = self._api_call(
             "/core/deleteuserfromshare",
@@ -1822,7 +1823,7 @@ class FCServer:
                 "displayname": username,
                 "email": email,
                 "password": password,
-                "authtype ": authtype,  # 0 for default auth and 1 for AD
+                "authtype": authtype,  # 0 for default auth and 1 for AD
                 "status": status,  # full(1), guest(0), external(3) or disabled user(2)
             },
         )
@@ -2532,8 +2533,4 @@ class FCServer:
             {"op": "deletegroup", "groupid": groupid},
         )
 
-        result = resp.findtext("./command/result")
-        if result == "0":
-            return True
-        else:
-            return False
+        return resp.findtext("./command/result") == "1"

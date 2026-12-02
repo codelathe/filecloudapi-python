@@ -240,3 +240,19 @@ def test_fileinfo_without_creation_dates_returns_empty_strings():
 
     assert entry.createdepochutc == ""
     assert entry.systemcreatedepochutc == ""
+
+
+def test_admin_addnewuser_sends_authtype():
+    server, calls = _server_answering(OK_COMMAND)
+
+    server.admin_addnewuser("user2", "user2@example.com", "pass", authtype="1")
+
+    assert calls[0][1]["authtype"] == "1"
+    assert "authtype " not in calls[0][1]
+
+
+@pytest.mark.parametrize("xml, deleted", [(OK_COMMAND, True), (FAILED_COMMAND, False)])
+def test_admin_deletegroup_returns_whether_the_group_was_deleted(xml, deleted):
+    server, _ = _server_answering(xml)
+
+    assert server.admin_deletegroup("g1") is deleted
