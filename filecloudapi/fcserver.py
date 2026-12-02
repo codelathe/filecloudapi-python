@@ -197,6 +197,14 @@ class FCServer:
         else:
             return etag
 
+    @staticmethod
+    def _upload_query(params: Dict) -> str:
+        """
+        Encode the query of an upload request
+        """
+        # WEBUI DOES NOT ENCODE THE ! of a public share path (/SHARED/!<token>/...)
+        return urlencode(params).replace("%2FSHARED%2F%21", "%2FSHARED%2F!")
+
     def login(self) -> None:
         """
         Try to login to FC server with the credentials
@@ -847,10 +855,7 @@ class FCServer:
             if ifetag is not None:
                 params["ifetag"] = ifetag
 
-            params_str = urlencode(params)
-
-            # WEBUI DOES NOT ENCODE THE ! of a public share path (/SHARED/!<token>/...)
-            params_str = params_str.replace("%2FSHARED%2F%21", "%2FSHARED%2F!")
+            params_str = self._upload_query(params)
 
             resp = self.session.post(
                 self.url + "/core/upload?" + params_str,
@@ -900,10 +905,7 @@ class FCServer:
             if data_size is not None:
                 params["filesize"] = data_size
 
-            params_str = urlencode(params)
-
-            # WEBUI DOES NOT ENCODE THE ! of a public share path (/SHARED/!<token>/...)
-            params_str = params_str.replace("%2FSHARED%2F%21", "%2FSHARED%2F!")
+            params_str = self._upload_query(params)
 
             if complete == 1:
                 headers[SEND_ETAG_HEADER] = "1"
