@@ -849,10 +849,8 @@ class FCServer:
 
             params_str = urlencode(params)
 
-            if params_str.find("%2FSHARED%2F%21"):
-                params_str = params_str.replace(
-                    "%%2FSHARED%2F%21", "%2FSHARED%2F!"
-                )  # WEBUI DOES NOT ENCODE THE !
+            # WEBUI DOES NOT ENCODE THE ! of a public share path (/SHARED/!<token>/...)
+            params_str = params_str.replace("%2FSHARED%2F%21", "%2FSHARED%2F!")
 
             resp = self.session.post(
                 self.url + "/core/upload?" + params_str,
@@ -904,10 +902,8 @@ class FCServer:
 
             params_str = urlencode(params)
 
-            if params_str.find("%2FSHARED%2F%21"):
-                params_str = params_str.replace(
-                    "%%2FSHARED%2F%21", "%2FSHARED%2F!"
-                )  # WEBUI DOES NOT ENCODE THE !
+            # WEBUI DOES NOT ENCODE THE ! of a public share path (/SHARED/!<token>/...)
+            params_str = params_str.replace("%2FSHARED%2F%21", "%2FSHARED%2F!")
 
             if complete == 1:
                 headers[SEND_ETAG_HEADER] = "1"
