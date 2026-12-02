@@ -47,6 +47,11 @@ class FileListEntry:
     issyncable: bool
     isdatasyncable: bool
     etag: ETag
+    # Empty when the server does not report them: createdepochutc (getfilelist
+    # and fileinfo, 23.253 and later), systemcreatedepochutc (fileinfo, only when
+    # the server stores the OS creation date)
+    createdepochutc: str = ""
+    systemcreatedepochutc: str = ""
 
 
 @dataclass
@@ -307,6 +312,14 @@ class ServerSettings:
                 continue
 
             self.entries[list(elem)[0].text] = list(elem)[1].text
+
+
+@dataclass
+class SystemStatus:
+    """Fields of getsystemstatus, empty when the server does not report them"""
+
+    appversion: str
+    uploadchunksize: str
 
 
 @dataclass
