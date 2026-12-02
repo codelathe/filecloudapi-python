@@ -255,7 +255,7 @@ class PolicyEntry:
 class PolicyList:
     """Convienience class represents policy list"""
 
-    entries: list[PolicyEntry] = []
+    entries: list[PolicyEntry]
 
     def first(self) -> PolicyEntry | None:
         if len(self.entries) >= 1:
@@ -267,6 +267,8 @@ class PolicyList:
 
     def __init__(self, a_response: Element):
         """"""
+        # Per instance: a class level list collected the policies of every listing
+        self.entries = []
         self._set_entries(response=a_response)
 
     def _set_entries(self, response: Element):
@@ -286,13 +288,15 @@ class PolicyList:
 class ServerSettings:
     """Convienience class represents server settings"""
 
-    entries: dict = {}
+    entries: dict
 
     def __iter__(self):
         return iter(self.entries)
 
     def __init__(self, a_response: Element):
         """"""
+        # Per instance: a class level dict collected the settings of every response
+        self.entries = {}
         self._set_entries(response=a_response)
 
     def _set_entries(self, response: Element):
