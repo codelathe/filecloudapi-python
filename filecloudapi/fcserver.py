@@ -1026,6 +1026,11 @@ class FCServer:
     ) -> None:
         """
         Rename share and set its public access
+
+        The server resets the share settings this call does not send: the
+        expiry, the upload size limit, the download limit and count and
+        hidenotifications, and the password of a share that is public before
+        the call. Use it on shares that do not rely on those settings.
         """
         resp = self._api_call(
             "/core/updateshare",
