@@ -40,6 +40,7 @@ from .datastructures import (
     SortDir,
     SyncDeltaItem,
     SyncFolder,
+    SystemStatus,
     TeamFolderInfo,
     UserStatus,
 )
@@ -197,6 +198,14 @@ class FCServer:
         else:
             return etag
 
+    @staticmethod
+    def _upload_query(params: Dict) -> str:
+        """
+        Encode the query of an upload request
+        """
+        # WEBUI DOES NOT ENCODE THE ! of a public share path (/SHARED/!<token>/...)
+        return urlencode(params).replace("%2FSHARED%2F%21", "%2FSHARED%2F!")
+
     def login(self) -> None:
         """
         Try to login to FC server with the credentials
@@ -320,6 +329,8 @@ class FCServer:
             entry.findtext("./issyncable", "1") == "1",
             entry.findtext("./isdatasyncable", "1") == "1",
             entry.findtext("./etag", ""),
+            entry.findtext("./createdepochutc", ""),
+            entry.findtext("./systemcreatedepochutc", ""),
         )
 
     def getfilelist(
@@ -377,6 +388,17 @@ class FCServer:
             meta.findtext("./realpath", ""),
             bool_opt(meta.findtext("./isroot", "")),
             entries,
+        )
+
+    def getsystemstatus(self) -> SystemStatus:
+        """
+        Returns the server version and the upload chunk size (MiB)
+        """
+        resp = self._api_call("/core/getsystemstatus", {})
+
+        return SystemStatus(
+            resp.findtext("./status/appversion", ""),
+            resp.findtext("./status/uploadchunksize", ""),
         )
 
     def fileinfo_no_retry(self, path: str) -> FileListEntry:
@@ -847,12 +869,7 @@ class FCServer:
             if ifetag is not None:
                 params["ifetag"] = ifetag
 
-            params_str = urlencode(params)
-
-            if params_str.find("%2FSHARED%2F%21"):
-                params_str = params_str.replace(
-                    "%%2FSHARED%2F%21", "%2FSHARED%2F!"
-                )  # WEBUI DOES NOT ENCODE THE !
+            params_str = self._upload_query(params)
 
             resp = self.session.post(
                 self.url + "/core/upload?" + params_str,
@@ -902,12 +919,7 @@ class FCServer:
             if data_size is not None:
                 params["filesize"] = data_size
 
-            params_str = urlencode(params)
-
-            if params_str.find("%2FSHARED%2F%21"):
-                params_str = params_str.replace(
-                    "%%2FSHARED%2F%21", "%2FSHARED%2F!"
-                )  # WEBUI DOES NOT ENCODE THE !
+            params_str = self._upload_query(params)
 
             if complete == 1:
                 headers[SEND_ETAG_HEADER] = "1"
@@ -994,10 +1006,60 @@ class FCServer:
             str_to_bool(resp.findtext("./share/allowpublicuploadonly", "")),
         )
 
-    def deleteshare(self, share: FCShare) -> None:
+    def deleteshare(self, share: FCShare, adminproxyuserid: str = "") -> None:
+        """
+        Delete share. A share owned by another user (for example a team folder
+        share) is deleted through the admin proxy 'adminproxyuserid'
+        """
         resp = self._api_call(
             "/core/deleteshare",
-            {"shareid": share.shareid},
+            {"shareid": share.shareid, "adminproxyuserid": adminproxyuserid},
+        )
+        self._raise_exception_from_command(resp)
+
+    def updateshare(
+        self,
+        share: FCShare,
+        sharename: str,
+        allowpublicaccess: bool,
+        adminproxyuserid: str = "",
+    ) -> None:
+        """
+        Rename share and set its public access
+
+        The server resets the share settings this call does not send: the
+        expiry, the upload size limit, the download limit and count and
+        hidenotifications, and the password of a share that is public before
+        the call. Use it on shares that do not rely on those settings.
+        """
+        resp = self._api_call(
+            "/core/updateshare",
+            {
+                "shareid": share.shareid,
+                "sharename": sharename,
+                "allowpublicaccess": 1 if allowpublicaccess else 0,
+                "adminproxyuserid": adminproxyuserid,
+            },
+        )
+
+        # Success answers with the updated share, a failure with a meta error
+        # or a command result
+        if resp.find("./share") is None:
+            message = (
+                resp.findtext("./meta/error")
+                or resp.findtext("./command/message")
+                or "Failed to update share"
+            )
+            self._raise_exception_from_server_message(message)
+
+    def deleteuserfromshare(self, share: FCShare, userid: str) -> None:
+        """
+        Remove user from share. 'userid' is the user's email, the server
+        answers a user name with HTTP 422
+        """
+        resp = self._api_call(
+            "/core/deleteuserfromshare",
+            {"shareid": share.shareid, "userid": userid},
         )
         self._raise_exception_from_command(resp)
 
@@ -1761,7 +1823,7 @@ class FCServer:
                 "displayname": username,
                 "email": email,
                 "password": password,
-                "authtype ": authtype,  # 0 for default auth and 1 for AD
+                "authtype": authtype,  # 0 for default auth and 1 for AD
                 "status": status,  # full(1), guest(0), external(3) or disabled user(2)
             },
         )
@@ -2011,8 +2073,10 @@ class FCServer:
 
         return group_list
 
-    def admin_createnewgroup(self, groupname: str):
-        """List all policies"""
+    def admin_createnewgroup(self, groupname: str) -> str:
+        """
+        Create group and return its group id
+        """
         resp = self._api_call(
             "/admin/addgroup",
             {"op": "addgroup", "groupname": groupname},
@@ -2020,6 +2084,8 @@ class FCServer:
 
         if resp.findtext("./group/groupname") is None:
             raise ServerError("", "Failed to create group")
+
+        return resp.findtext("./group/groupid", "")
 
     def admin_groupisinshare(
         self,
@@ -2093,6 +2159,57 @@ class FCServer:
                 "groupid": groupid,
                 "userid": username,
             },
+        )
+        self._raise_exception_from_command(resp)
+
+    def admin_deletememberfromgroup(self, groupid: str, userid: str) -> None:
+        """
+        Remove user from group
+        """
+        resp = self._api_call(
+            "/admin/deletememberfromgroup",
+            {"op": "deletememberfromgroup", "groupid": groupid, "userid": userid},
+        )
+        self._raise_exception_from_command(resp)
+
+    def admin_addusertoexternal(
+        self, externalid: str, userid: str, writemode: str = "1"
+    ) -> None:
+        """
+        Allow user access to external
+        """
+        resp = self._api_call(
+            "/admin/addusertoexternal",
+            {
+                "op": "addusertoexternal",
+                "externalid": externalid,
+                "userid": userid,
+                "writemode": writemode,
+            },
+        )
+        self._raise_exception_from_command(resp)
+
+    def admin_deleteuserfromexternal(self, externalid: str, userid: str) -> None:
+        """
+        Revoke user access to external
+        """
+        resp = self._api_call(
+            "/admin/deleteuserfromexternal",
+            {
+                "op": "deleteuserfromexternal",
+                "externalid": externalid,
+                "userid": userid,
+            },
+        )
+        self._raise_exception_from_command(resp)
+
+    def admin_deleteexternal(self, externalid: str) -> None:
+        """
+        Delete external
+        """
+        resp = self._api_call(
+            "/admin/deleteexternal",
+            {"op": "deleteexternal", "externalid": externalid},
         )
         self._raise_exception_from_command(resp)
 
@@ -2416,8 +2533,4 @@ class FCServer:
             {"op": "deletegroup", "groupid": groupid},
         )
 
-        result = resp.findtext("./command/result")
-        if result == "0":
-            return True
-        else:
-            return False
+        return resp.findtext("./command/result") == "1"
